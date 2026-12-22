@@ -366,6 +366,14 @@ create policy mis_fotos on public.pieza_fotos for all to authenticated
   using (exists (select 1 from public.piezas p where p.id = pieza_id and p.alumna_id = public.mi_alumna_id()))
   with check (public.yo_con_acceso() and exists (select 1 from public.piezas p where p.id = pieza_id and p.alumna_id = public.mi_alumna_id()));
 
+-- Acceso a las tablas solo para personas con sesión (las reglas de arriba deciden qué ve cada quien)
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.ajustes, public.admins, public.horarios, public.alumnas,
+  public.paquetes, public.dias_cerrados, public.asistencias, public.piezas, public.pieza_esmaltes,
+  public.pieza_fotos to authenticated;
+revoke all on public.ajustes, public.admins, public.horarios, public.alumnas, public.paquetes,
+  public.dias_cerrados, public.asistencias, public.piezas, public.pieza_esmaltes, public.pieza_fotos from anon;
+
 -- Funciones que puede llamar la página
 revoke execute on function public.fechas_regulares(uuid, date, date) from public, anon;
 revoke execute on function public.tiene_acceso(uuid) from public, anon;
