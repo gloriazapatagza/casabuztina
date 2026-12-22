@@ -66,3 +66,9 @@ a:focus-visible,button:focus-visible{outline:2px solid #3749C3;outline-offset:3p
   .paquetes .semanas{display:block;font-size:15px}
   .paquetes .semanas::before{content:none}
 }
+
+/* Aviso superior */
+.anuncio{margin:0;background:#3749C3;color:#FBF6EC;text-align:center;font-size:15px;letter-spacing:.04em;padding:9px 20px;line-height:1.4}
+.anuncio strong{font-weight:500}
+.anuncio a{color:#FBF6EC;text-decoration:underline;text-underline-offset:3px;margin-left:6px;white-space:nowrap}
+.anuncio a:hover{color:#fff}
