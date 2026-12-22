@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Espacio de alumnas · Casa Buztina</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&amp;family=EB+Garamond:ital,wght@0,400;0,500;1,400&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="alumnas.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="comun.js"></script>
+</head>
+<body>
+<header class="barra">
+  <div class="barra-in">
+    <a href="../index.html" aria-label="Casa Buztina, ir a la página principal"><img src="../assets/logo.png" alt="Casa Buztina"></a>
+    <div class="quien" id="quien" hidden>
+      <span id="nombre" class="oculta-movil"></span>
+      <a href="admin.html" id="ir-admin" hidden>Administración</a>
+      <button type="button" class="enlace" onclick="salir()">Salir</button>
+    </div>
+  </div>
+</header>
+
+<main>
+  <!-- Entrar -->
+  <section id="v-entrar" class="entrar" hidden>
+    <p class="etq">Espacio de alumnas</p>
+    <h1>Entra con tu correo</h1>
+    <form id="f-correo">
+      <p>Escribe el correo con el que te inscribiste. Te mandamos un código para entrar, sin contraseña.</p>
+      <label>Tu correo<input type="email" name="correo" autocomplete="email" required placeholder="nombre@correo.com"></label>
+      <button class="btn" type="submit">Mandarme el código</button>
+    </form>
+    <form id="f-codigo" hidden>
+      <p>Te mandamos un código a <b id="correo-enviado"></b>. Escríbelo aquí, o abre el enlace del correo en este mismo aparato. Si no lo ves, revisa tu carpeta de spam.</p>
+      <label>Código<input name="codigo" class="codigo" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required></label>
+      <button class="btn" type="submit">Entrar</button>
+      <p><button type="button" class="enlace" id="otro-correo">Usar otro correo</button></p>
+    </form>
+    <p class="sub">¿Aún no eres alumna? <a href="../talleres.html">Conoce los talleres</a>.</p>
+  </section>
+
+  <!-- Panel de la alumna -->
+  <section id="v-panel" hidden>
+    <p class="etq">Espacio de alumnas</p>
+    <h1 class="titulo" id="saludo">Hola</h1>
+    <div id="nota-acceso"></div>
+    <div class="pestanas" role="tablist">
+      <button role="tab" aria-selected="true" data-p="clases">Mis clases</button>
+      <button role="tab" aria-selected="false" data-p="piezas">Mis piezas</button>
+    </div>
+    <div id="p-clases" role="tabpanel"></div>
+    <div id="p-piezas" role="tabpanel" hidden></div>
+  </section>
+
+  <section id="v-sin" class="entrar" hidden>
+    <h1>No encontramos tu inscripción</h1>
+    <p>Tu correo no está dado de alta como alumna. Escríbele a Casa Buztina para que te dé acceso.</p>
+    <button class="btn-sec" onclick="salir()">Salir</button>
+  </section>
+</main>
+
+<script>
+var yo = null, estado = null;
+
+function mostrar(id) {
+  ['v-entrar', 'v-panel', 'v-sin'].forEach(function (v) { $('#' + v).hidden = v !== id; });
+}
+
+// ---------- Entrar ----------
+var correoPedido = '';
+$('#f-correo').onsubmit = async function (e) {
+  e.preventDefault();
+  var btn = $('button', this); btn.disabled = true; btn.textContent = 'Enviando…';
+  correoPedido = this.correo.value.trim().toLowerCase();
+  var r = await sb.auth.signInWithOtp({
+    email: correoPedido,
+    options: { shouldCreateUser: true, emailRedirectTo: location.origin + location.pathname }
+  });
+  btn.disabled = false; btn.textContent = 'Mandarme el código';
+  if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+  $('#correo-enviado').textContent = correoPedido;
+  $('#f-correo').hidden = true; $('#f-codigo').hidden = false;
+  $('#f-codigo').codigo.focus();
+};
+$('#f-codigo').onsubmit = async function (e) {
+  e.preventDefault();
+  var btn = $('button[type=submit]', this); btn.disabled = true;
+  var r = await sb.auth.verifyOtp({ email: correoPedido, token: this.codigo.value.trim(), type: 'email' });
+  btn.disabled = false;
+  if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+  iniciar();
+};
+$('#otro-correo').onclick = function () { $('#f-codigo').hidden = true; $('#f-correo').hidden = false; };
+
+// ---------- Pestañas ----------
+$$('.pestanas button').forEach(function (b) {
+  b.onclick = function () {
+    $$('.pestanas button').forEach(function (x) { x.setAttribute('aria-selected', x === b); });
+    $('#p-clases').hidden = b.dataset.p !== 'clases';
+    $('#p-piezas').hidden = b.dataset.p !== 'piezas';
+    if (b.dataset.p === 'piezas') bitacora({ alumnaId: yo.id, editable: estado.acceso, contenedor: $('#p-piezas') });
+  };
+});
+
+// ---------- Panel ----------
+var iniciando = null;
+function iniciar() { if (!iniciando) iniciando = iniciar2().finally(function () { iniciando = null; }); return iniciando; }
+async function iniciar2() {
+  var s = (await sb.auth.getSession()).data.session;
+  if (!s) { mostrar('v-entrar'); return; }
+  $('#quien').hidden = false;
+  sb.rpc('registrar_entrada');
+  var adm = (await sb.rpc('es_admin')).data === true;
+  $('#ir-admin').hidden = !adm;
+  var r = await sb.from('alumnas').select('*').eq('user_id', s.user.id).maybeSingle();
+  yo = r.data;
+  if (!yo) {
+    if (adm) { location.href = 'admin.html'; return; }
+    mostrar('v-sin'); return;
+  }
+  $('#nombre').textContent = yo.nombre;
+  $('#saludo').textContent = 'Hola, ' + yo.nombre.split(' ')[0];
+  mostrar('v-panel');
+  await cargarClases();
+}
+
+async function cargarClases() {
+  var c = $('#p-clases');
+  c.innerHTML = '<p class="cargando">Cargando…</p>';
+  var r = await sb.rpc('estado_paquete');
+  if (r.error) { c.innerHTML = '<p class="error">' + esc(errorAmable(r.error)) + '</p>'; return; }
+  estado = r.data;
+  var p = estado.paquete, hoy = hoyISO();
+
+  // Aviso de acceso
+  var n = '';
+  if (!yo.acceso) n = '<p class="nota mal">Tu acceso está pausado. Escríbele a Casa Buztina si crees que es un error.</p>';
+  else if (!p) n = '<p class="nota">Todavía no tienes un paquete registrado. En cuanto se registre tu pago, aquí verás tus clases.</p>';
+  else if (p.fin < hoy && estado.acceso) n = '<p class="nota">Tu paquete terminó el ' + fechaLarga(p.fin) + '. Puedes seguir viendo y editando tus piezas hasta el ' + fechaLarga(estado.acceso_hasta) + '. <a href="../talleres.html#talleres">Renueva tu paquete</a>.</p>';
+  else if (!estado.acceso) n = '<p class="nota mal">Tu paquete terminó. Puedes ver tus piezas, pero no agregar nuevas. <a href="../talleres.html#talleres">Renueva tu paquete</a> para seguir.</p>';
+  $('#nota-acceso').innerHTML = n;
+  if (!p) { c.innerHTML = ''; return; }
+
+  var horario = null;
+  if (yo.horario_id) horario = (await sb.from('horarios').select('*').eq('id', yo.horario_id).maybeSingle()).data;
+  var asis = (await sb.from('asistencias').select('*').eq('alumna_id', yo.id)
+    .gte('fecha', p.inicio).lte('fecha', p.fin).order('fecha')).data || [];
+  var horarios = {};
+  ((await sb.from('horarios').select('*')).data || []).forEach(function (h) { horarios[h.id] = h; });
+  var cerrados = {};
+  ((await sb.from('dias_cerrados').select('*').gte('fecha', p.inicio).lte('fecha', p.fin)).data || [])
+    .forEach(function (d) { cerrados[d.fecha] = d.motivo || 'Taller cerrado'; });
+
+  var html = '<div class="rejilla">' +
+    '<div class="tarjeta"><p class="etq">' + esc(TALLERES[p.taller]) + ' · ' + p.clases + (p.clases === 1 ? ' clase' : ' clases') + '</p>' +
+    '<div class="dato">' + estado.tomadas + ' <small>de ' + p.clases + ' tomadas</small></div>' +
+    '<p class="sub">Te quedan ' + estado.restantes + '. ' + (estado.faltas ? 'Faltas: ' + estado.faltas + '.' : '') + '</p></div>' +
+    '<div class="tarjeta"><p class="etq">Vigencia</p><div class="dato" style="font-size:30px">' + fechaCorta(p.fin) + '</div>' +
+    '<p class="sub">Del ' + fechaCorta(p.inicio) + ' al ' + fechaLarga(p.fin) + '</p></div>' +
+    '<div class="tarjeta"><p class="etq">Tu horario</p><div class="dato" style="font-size:30px">' +
+    (horario ? DIAS[horario.dia_semana] : '—') + '</div><p class="sub">' +
+    (horario ? hora(horario.hora_inicio) + ' a ' + hora(horario.hora_fin) : 'Aún sin horario fijo') + '</p></div>' +
+    '</div>';
+
+  // Próximas clases
+  var prox = [];
+  if (horario) {
+    for (var d = p.inicio > hoy ? p.inicio : hoy; d <= p.fin; d = sumarDias(d, 1)) {
+      if (diaSemana(d) !== horario.dia_semana) continue;
+      var reg = asis.find(function (a) { return a.fecha === d && a.tipo === 'regular'; });
+      prox.push({ fecha: d, h: horario, tipo: 'regular', cerrado: cerrados[d], estado: reg && reg.estado });
+    }
+  }
+  asis.filter(function (a) { return a.tipo === 'reposicion' && a.fecha >= hoy; }).forEach(function (a) {
+    prox.push({ fecha: a.fecha, h: horarios[a.horario_id], tipo: 'reposicion', id: a.id, estado: a.estado });
+  });
+  prox.sort(function (a, b) { return a.fecha < b.fecha ? -1 : 1; });
+
+  html += '<h2 style="font-size:30px;margin:36px 0 12px">Tus próximas clases</h2>';
+  html += prox.length ? '<ul class="lista">' + prox.map(function (x) {
+    var txt = '<span><b>' + fechaLarga(x.fecha) + '</b><br><span class="sub">' +
+      (x.h ? hora(x.h.hora_inicio) + ' a ' + hora(x.h.hora_fin) : '') +
+      (x.tipo === 'reposicion' ? ' · Reposición' : '') + '</span></span>';
+    var der = x.cerrado ? '<span class="estado bloq">' + esc(x.cerrado) + '</span>'
+      : x.estado === 'asistio' ? '<span class="estado activa">Asististe</span>'
+      : x.estado === 'falta' ? '<span class="estado sin">Falta</span>'
+      : x.tipo === 'reposicion' && x.fecha > hoy ? '<button class="btn-sec chico" data-cancelar="' + x.id + '">Cancelar</button>' : '';
+    return '<li>' + txt + der + '</li>';
+  }).join('') + '</ul>' : '<p class="vacio">No te quedan clases en este paquete.</p>';
+
+  // Reposiciones
+  html += '<h2 style="font-size:30px;margin:36px 0 6px">Reponer una clase</h2>';
+  if (!estado.acceso || p.fin < hoy) {
+    html += '<p class="vacio">Las reposiciones se apartan mientras tu paquete está vigente.</p>';
+  } else if (estado.reposiciones_disponibles < 1) {
+    html += '<p class="sub">Puedes reponer las clases que faltes o que caigan en días cerrados, dentro de tu paquete. Ahora no tienes clases por reponer.</p>';
+  } else {
+    html += '<p class="sub">Tienes <b>' + estado.reposiciones_disponibles + '</b> ' +
+      (estado.reposiciones_disponibles === 1 ? 'clase' : 'clases') + ' por reponer antes del ' + fechaLarga(p.fin) + '. Elige un horario con lugar:</p>';
+    var semanas = Math.max(1, Math.ceil((aFecha(p.fin) - aFecha(hoy)) / 864e5 / 7));
+    var l = await sb.rpc('lugares_reposicion', { semanas: Math.min(semanas, 12) });
+    var lugares = (l.data || []).filter(function (x) { return x.fecha <= p.fin && x.libres > 0; });
+    html += lugares.length ? '<ul class="lista" style="margin-top:12px">' + lugares.map(function (x) {
+      return '<li><span><b>' + fechaLarga(x.fecha) + '</b><br><span class="sub">' + hora(x.hora_inicio) + ' a ' + hora(x.hora_fin) +
+        ' · ' + x.libres + (x.libres === 1 ? ' lugar' : ' lugares') + '</span></span>' +
+        '<button class="btn chico" data-apartar="' + x.horario_id + '|' + x.fecha + '">Apartar</button></li>';
+    }).join('') + '</ul>' : '<p class="vacio">No hay lugares libres antes de que venza tu paquete.</p>';
+  }
+
+  // Historial
+  var pasadas = asis.filter(function (a) { return a.estado !== 'apartada'; });
+  if (pasadas.length) {
+    html += '<h2 style="font-size:30px;margin:36px 0 12px">Asistencia de este paquete</h2><ul class="lista">' +
+      pasadas.map(function (a) {
+        return '<li><span>' + fechaLarga(a.fecha) + (a.tipo === 'reposicion' ? ' · Reposición' : '') + '</span>' +
+          (a.estado === 'asistio' ? '<span class="estado activa">Asististe</span>' : '<span class="estado sin">Falta</span>') + '</li>';
+      }).join('') + '</ul>';
+  }
+  c.innerHTML = html;
+
+  $$('[data-apartar]', c).forEach(function (b) {
+    b.onclick = async function () {
+      var v = b.dataset.apartar.split('|');
+      b.disabled = true; b.textContent = 'Apartando…';
+      var r = await sb.rpc('apartar_reposicion', { h: v[0], f: v[1] });
+      if (r.error) { aviso(errorAmable(r.error), 'mal'); b.disabled = false; b.textContent = 'Apartar'; return; }
+      aviso('Listo, apartaste el ' + fechaLarga(v[1]), 'bien'); cargarClases();
+    };
+  });
+  $$('[data-cancelar]', c).forEach(function (b) {
+    b.onclick = async function () {
+      if (!confirm('¿Cancelar esta reposición? El lugar queda libre para alguien más.')) return;
+      var r = await sb.rpc('cancelar_reposicion', { id_: b.dataset.cancelar });
+      if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+      aviso('Reposición cancelada'); cargarClases();
+    };
+  });
+}
+
+sb.auth.onAuthStateChange(function (ev) { if (ev === 'SIGNED_IN' && !yo) iniciar(); });
+iniciar();
+</script>
+</body>
+</html>

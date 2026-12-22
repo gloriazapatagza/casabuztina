@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Administración · Casa Buztina</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="../assets/logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&amp;family=EB+Garamond:ital,wght@0,400;0,500;1,400&amp;display=swap" rel="stylesheet">
+<link rel="stylesheet" href="alumnas.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="comun.js"></script>
+</head>
+<body>
+<header class="barra">
+  <div class="barra-in">
+    <a href="../index.html" aria-label="Casa Buztina, ir a la página principal"><img src="../assets/logo.png" alt="Casa Buztina"></a>
+    <div class="quien"><span class="oculta-movil">Administración</span><button type="button" class="enlace" onclick="salir()">Salir</button></div>
+  </div>
+</header>
+
+<main>
+  <div id="cargando" class="cargando">Cargando…</div>
+  <section id="v-no" class="entrar" hidden>
+    <h1>Solo para administración</h1>
+    <p>Esta parte es solo para Casa Buztina. <a href="index.html">Ir al espacio de alumnas</a>.</p>
+  </section>
+
+  <section id="v-admin" hidden>
+    <p class="etq">Administración</p>
+    <div class="pestanas" role="tablist">
+      <button role="tab" aria-selected="true" data-p="lista">Pasar lista</button>
+      <button role="tab" aria-selected="false" data-p="alumnas">Alumnas</button>
+      <button role="tab" aria-selected="false" data-p="horarios">Horarios</button>
+      <button role="tab" aria-selected="false" data-p="cerrados">Días cerrados</button>
+      <button role="tab" aria-selected="false" data-p="ajustes">Ajustes</button>
+    </div>
+    <div id="p-lista" class="panel"></div>
+    <div id="p-alumnas" class="panel" hidden></div>
+    <div id="p-horarios" class="panel" hidden></div>
+    <div id="p-cerrados" class="panel" hidden></div>
+    <div id="p-ajustes" class="panel" hidden></div>
+  </section>
+</main>
+
+<dialog id="dlg"><form method="dialog" id="dlg-form"></form></dialog>
+
+<script>
+// Precios de la página (se pueden cambiar al registrar cada pago)
+var PRECIOS = {
+  torno:  { 4: 3600, 8: 6900, 12: 10000, 1: 950 },
+  manual: { 4: 3100, 8: 5900, 12: 8600, 1: 950 }
+};
+var OPCIONES = [[4, '4 clases · 4 semanas'], [8, '8 clases · 8 semanas'], [12, '12 clases · 12 semanas'], [1, 'Clase suelta']];
+
+var D = { horarios: [], alumnas: [], paquetes: [], ajustes: { dias_gracia: 30 } };
+
+async function cargarBase() {
+  var a = await Promise.all([
+    sb.from('horarios').select('*').order('dia_semana').order('hora_inicio'),
+    sb.from('alumnas').select('*').order('nombre'),
+    sb.from('paquetes').select('*').order('inicio', { ascending: false }),
+    sb.from('ajustes').select('*').eq('id', 1).maybeSingle()
+  ]);
+  a.forEach(function (r) { if (r.error) throw r.error; });
+  D.horarios = a[0].data; D.alumnas = a[1].data; D.paquetes = a[2].data; D.ajustes = a[3].data || D.ajustes;
+}
+
+function nombreHorario(h, conTaller) {
+  if (!h) return 'Sin horario';
+  return DIAS[h.dia_semana] + ' ' + hora(h.hora_inicio) + '–' + hora(h.hora_fin) + (conTaller ? ' · ' + TALLERES[h.taller] : '');
+}
+function horarioDe(id) { return D.horarios.find(function (h) { return h.id === id; }); }
+function paquetesDe(id) { return D.paquetes.filter(function (p) { return p.alumna_id === id; }); }
+function paqueteEn(alumnaId, fecha) {
+  return paquetesDe(alumnaId).find(function (p) { return p.inicio <= fecha && p.fin >= fecha; });
+}
+function estadoAcceso(al) {
+  var hoy = hoyISO(), ps = paquetesDe(al.id);
+  if (!al.acceso) return ['bloq', 'Pausada'];
+  var vig = ps.find(function (p) { return p.inicio <= hoy && p.fin >= hoy; });
+  if (vig) return ['activa', 'Activa'];
+  var prox = ps.find(function (p) { return p.inicio > hoy; });
+  if (prox) return ['activa', 'Empieza ' + fechaCorta(prox.inicio)];
+  var ult = ps[0];
+  if (ult && sumarDias(ult.fin, D.ajustes.dias_gracia) >= hoy) return ['gracia', 'En gracia'];
+  return ['sin', ult ? 'Vencida' : 'Sin pago'];
+}
+
+// ---------- Pestañas ----------
+var PANELES = { lista: pintarLista, alumnas: pintarAlumnas, horarios: pintarHorarios, cerrados: pintarCerrados, ajustes: pintarAjustes };
+function abrir(p) {
+  $$('.pestanas button').forEach(function (x) { x.setAttribute('aria-selected', x.dataset.p === p); });
+  $$('.panel').forEach(function (x) { x.hidden = x.id !== 'p-' + p; });
+  PANELES[p]();
+}
+$$('.pestanas button').forEach(function (b) { b.onclick = function () { abrir(b.dataset.p); }; });
+
+// ---------- Diálogo ----------
+function dialogo(html, alGuardar) {
+  var d = $('#dlg'), f = $('#dlg-form');
+  f.innerHTML = html + '<div class="botones"><button type="button" class="btn-sec" value="cancelar" id="dlg-cancelar">Cancelar</button><button type="submit" class="btn" value="ok">Guardar</button></div>';
+  $('#dlg-cancelar').onclick = function () { d.close(); };
+  f.onsubmit = async function (e) {
+    e.preventDefault();
+    var btn = $('button[type=submit]', f); btn.disabled = true;
+    try { await alGuardar(new FormData(f), f); d.close(); }
+    catch (err) { aviso(errorAmable(err), 'mal'); }
+    btn.disabled = false;
+  };
+  d.showModal();
+  var primero = $('input,select,textarea', f); if (primero) primero.focus();
+  return f;
+}
+function opcionesHorario(taller, sel) {
+  return '<option value="">Sin horario fijo</option>' + D.horarios.filter(function (h) { return !taller || h.taller === taller; })
+    .map(function (h) { return '<option value="' + h.id + '"' + (h.id === sel ? ' selected' : '') + '>' + nombreHorario(h, !taller) + (h.activo ? '' : ' (inactivo)') + '</option>'; }).join('');
+}
+
+// ====================================================
+// PASAR LISTA
+// ====================================================
+var fechaLista = hoyISO();
+async function pintarLista() {
+  var c = $('#p-lista'), f = fechaLista;
+  c.innerHTML = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:20px">' +
+    '<button class="btn-sec chico" id="dia-ant" aria-label="Día anterior">←</button>' +
+    '<input type="date" id="fecha-lista" value="' + f + '" style="width:auto">' +
+    '<button class="btn-sec chico" id="dia-sig" aria-label="Día siguiente">→</button>' +
+    (f !== hoyISO() ? '<button class="enlace" id="ir-hoy">Hoy</button>' : '') +
+    '<h2 style="font-size:30px;margin-left:8px">' + fechaLarga(f) + '</h2></div><div id="lista-cont" class="cargando">Cargando…</div>';
+  $('#dia-ant').onclick = function () { fechaLista = sumarDias(f, -1); pintarLista(); };
+  $('#dia-sig').onclick = function () { fechaLista = sumarDias(f, 1); pintarLista(); };
+  $('#fecha-lista').onchange = function () { if (this.value) { fechaLista = this.value; pintarLista(); } };
+  if ($('#ir-hoy')) $('#ir-hoy').onclick = function () { fechaLista = hoyISO(); pintarLista(); };
+
+  var a = await Promise.all([
+    sb.from('asistencias').select('*').eq('fecha', f),
+    sb.from('dias_cerrados').select('*').eq('fecha', f).maybeSingle()
+  ]);
+  var asis = a[0].data || [], cerrado = a[1].data;
+  var cont = $('#lista-cont'); cont.className = '';
+  if (cerrado) {
+    cont.innerHTML = '<p class="nota mal">Este día está marcado como cerrado' + (cerrado.motivo ? ': ' + esc(cerrado.motivo) : '') +
+      '. Las alumnas pueden reponer esta clase dentro de su paquete.</p><button class="btn-sec" id="abrir-dia">Quitar día cerrado</button>';
+    $('#abrir-dia').onclick = async function () { await sb.from('dias_cerrados').delete().eq('fecha', f); pintarLista(); };
+    return;
+  }
+  var hs = D.horarios.filter(function (h) { return h.activo && h.dia_semana === diaSemana(f); });
+  if (!hs.length) { cont.innerHTML = '<p class="vacio">No hay clases este día.</p>'; return; }
+
+  cont.innerHTML = hs.map(function (h) {
+    var regulares = D.alumnas.filter(function (al) { return al.horario_id === h.id && al.acceso && paqueteEn(al.id, f); });
+    var repos = asis.filter(function (x) { return x.horario_id === h.id && x.tipo === 'reposicion'; });
+    var filas = regulares.map(function (al) {
+      return { al: al, reg: asis.find(function (x) { return x.alumna_id === al.id && x.horario_id === h.id; }), tipo: 'regular' };
+    }).concat(repos.map(function (x) {
+      return { al: D.alumnas.find(function (al) { return al.id === x.alumna_id; }) || { nombre: '¿?' }, reg: x, tipo: 'reposicion' };
+    }));
+    var ocupados = filas.filter(function (x) { return !(x.reg && x.reg.estado === 'falta'); }).length;
+    return '<div class="tarjeta" style="margin-bottom:18px"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:baseline">' +
+      '<h3 style="font-size:26px">' + TALLERES[h.taller] + ' · ' + hora(h.hora_inicio) + '–' + hora(h.hora_fin) + '</h3>' +
+      '<span class="sub">' + ocupados + ' de ' + h.cupo + ' lugares</span></div>' +
+      (filas.length ? '<ul class="lista lista-asis" style="margin-top:10px">' + filas.map(function (x) {
+        var e = x.reg && x.reg.estado;
+        return '<li><span>' + esc(x.al.nombre) + (x.tipo === 'reposicion' ? ' <span class="estado gracia">Reposición</span>' : '') + '</span>' +
+          '<span class="asis-btns" data-al="' + x.al.id + '" data-h="' + h.id + '" data-tipo="' + x.tipo + '"' + (x.reg ? ' data-id="' + x.reg.id + '"' : '') + '>' +
+          '<button class="si" aria-pressed="' + (e === 'asistio') + '" data-e="asistio">Asistió</button>' +
+          '<button class="no" aria-pressed="' + (e === 'falta') + '" data-e="falta">Faltó</button></span></li>';
+      }).join('') + '</ul>' : '<p class="vacio">Nadie inscrito en este horario.</p>') + '</div>';
+  }).join('');
+
+  $$('.asis-btns button', cont).forEach(function (b) {
+    b.onclick = async function () {
+      var g = b.parentNode, al = g.dataset.al, h = g.dataset.h, ya = b.getAttribute('aria-pressed') === 'true', r;
+      if (g.dataset.tipo === 'reposicion') {
+        r = await sb.from('asistencias').update({ estado: ya ? 'apartada' : b.dataset.e }).eq('id', g.dataset.id);
+      } else if (ya) {
+        r = await sb.from('asistencias').delete().eq('id', g.dataset.id);
+      } else {
+        var p = paqueteEn(al, f);
+        r = await sb.from('asistencias').upsert({
+          alumna_id: al, horario_id: h, fecha: f, tipo: 'regular', estado: b.dataset.e, paquete_id: p ? p.id : null
+        }, { onConflict: 'alumna_id,fecha,horario_id' });
+      }
+      if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+      pintarLista();
+    };
+  });
+}
+
+// ====================================================
+// ALUMNAS
+// ====================================================
+var filtroAlumnas = 'activas', buscar = '';
+function pintarAlumnas() {
+  var c = $('#p-alumnas');
+  var lista = D.alumnas.filter(function (al) {
+    var e = estadoAcceso(al)[0];
+    if (filtroAlumnas === 'activas' && !(e === 'activa' || e === 'gracia')) return false;
+    if (filtroAlumnas === 'otras' && (e === 'activa' || e === 'gracia')) return false;
+    var q = buscar.toLowerCase();
+    return !q || al.nombre.toLowerCase().indexOf(q) >= 0 || al.correo.indexOf(q) >= 0;
+  });
+  c.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:16px">' +
+    '<div>' + [['activas', 'Activas'], ['otras', 'Vencidas y pausadas'], ['todas', 'Todas']].map(function (o) {
+      return '<label class="chip"><input type="radio" name="filtro" value="' + o[0] + '"' + (filtroAlumnas === o[0] ? ' checked' : '') + '><span>' + o[1] + '</span></label>';
+    }).join('') + '</div>' +
+    '<button class="btn" id="nueva-alumna">+ Nueva alumna</button></div>' +
+    '<label style="max-width:360px">Buscar<input type="search" id="buscar" value="' + esc(buscar) + '" placeholder="Nombre o correo"></label>' +
+    (lista.length ? '<div class="tabla-wrap"><table><thead><tr><th>Alumna</th><th class="oculta-movil">Horario</th><th>Paquete</th><th>Acceso</th><th class="oculta-movil">Última entrada</th></tr></thead><tbody>' +
+      lista.map(function (al) {
+        var e = estadoAcceso(al), p = paquetesDe(al.id)[0];
+        return '<tr class="click" data-id="' + al.id + '" tabindex="0"><td><b style="font-weight:500">' + esc(al.nombre) + '</b><br><span class="sub">' + esc(al.correo) + '</span></td>' +
+          '<td class="oculta-movil">' + esc(nombreHorario(horarioDe(al.horario_id), true)) + '</td>' +
+          '<td>' + (p ? p.clases + (p.clases === 1 ? ' clase' : ' clases') + '<br><span class="sub">vence ' + fechaCorta(p.fin) + '</span>' : '—') + '</td>' +
+          '<td><span class="estado ' + e[0] + '">' + e[1] + '</span></td>' +
+          '<td class="oculta-movil sub">' + cuando(al.ultima_entrada) + '</td></tr>';
+      }).join('') + '</tbody></table></div>'
+      : '<p class="vacio">' + (D.alumnas.length ? 'Nadie en esta lista.' : 'Todavía no hay alumnas. Da de alta a la primera.') + '</p>');
+
+  $$('[name=filtro]', c).forEach(function (r) { r.onchange = function () { filtroAlumnas = r.value; pintarAlumnas(); }; });
+  $('#buscar').oninput = function () { buscar = this.value; var pos = this.selectionStart; pintarAlumnas(); var b = $('#buscar'); b.focus(); b.setSelectionRange(pos, pos); };
+  $('#nueva-alumna').onclick = function () { editarAlumna(null); };
+  $$('tr.click', c).forEach(function (tr) {
+    tr.onclick = function () { fichaAlumna(tr.dataset.id); };
+    tr.onkeydown = function (e) { if (e.key === 'Enter') fichaAlumna(tr.dataset.id); };
+  });
+}
+
+function editarAlumna(al) {
+  var nueva = !al; al = al || { nombre: '', correo: '', telefono: '', taller: 'torno', horario_id: null, acceso: true, notas: '' };
+  var f = dialogo('<h3>' + (nueva ? 'Nueva alumna' : 'Editar a ' + esc(al.nombre)) + '</h3>' +
+    '<label>Nombre<input name="nombre" required value="' + esc(al.nombre) + '"></label>' +
+    '<label>Correo (con este entra)<input name="correo" type="email" required value="' + esc(al.correo) + '"></label>' +
+    '<label>Teléfono<input name="telefono" type="tel" value="' + esc(al.telefono) + '"></label>' +
+    '<div class="dos"><label>Taller<select name="taller"><option value="torno"' + (al.taller === 'torno' ? ' selected' : '') + '>Torno</option><option value="manual"' + (al.taller === 'manual' ? ' selected' : '') + '>Construcción manual</option></select></label>' +
+    '<label>Horario fijo<select name="horario_id">' + opcionesHorario(al.taller, al.horario_id) + '</select></label></div>' +
+    '<label>Notas privadas<textarea name="notas" rows="2">' + esc(al.notas) + '</textarea></label>' +
+    (nueva ? '' : '<label class="chip" style="margin-bottom:14px"><input type="checkbox" name="acceso"' + (al.acceso ? ' checked' : '') + '><span>Acceso activado</span></label>'),
+    async function (fd) {
+      var datos = {
+        nombre: fd.get('nombre').trim(), correo: fd.get('correo').trim().toLowerCase(),
+        telefono: fd.get('telefono').trim() || null, taller: fd.get('taller'),
+        horario_id: fd.get('horario_id') || null, notas: fd.get('notas').trim() || null
+      };
+      if (!nueva) datos.acceso = fd.get('acceso') === 'on';
+      var r = nueva ? await sb.from('alumnas').insert(datos).select().single()
+                    : await sb.from('alumnas').update(datos).eq('id', al.id).select().single();
+      if (r.error) {
+        if (/duplicate|unique/i.test(r.error.message)) throw new Error('Ya hay una alumna con ese correo');
+        throw r.error;
+      }
+      await cargarBase();
+      aviso(nueva ? datos.nombre + ' quedó dada de alta' : 'Cambios guardados', 'bien');
+      fichaAlumna(r.data.id, nueva);
+    });
+  f.taller.onchange = function () { f.horario_id.innerHTML = opcionesHorario(f.taller.value, null); };
+}
+
+async function fichaAlumna(id, abrirPago) {
+  var al = D.alumnas.find(function (x) { return x.id === id; }); if (!al) return;
+  var c = $('#p-alumnas'), e = estadoAcceso(al);
+  c.innerHTML = '<button class="volver" id="volver">← Todas las alumnas</button>' +
+    '<div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:flex-start">' +
+    '<div><h2 style="font-size:38px">' + esc(al.nombre) + '</h2><p class="sub">' + esc(al.correo) + (al.telefono ? ' · ' + esc(al.telefono) : '') +
+    '<br>' + esc(nombreHorario(horarioDe(al.horario_id), true)) + ' · Última entrada: ' + cuando(al.ultima_entrada) + '</p></div>' +
+    '<div style="display:flex;gap:8px;align-items:center"><span class="estado ' + e[0] + '">' + e[1] + '</span><button class="btn-sec chico" id="editar">Editar</button></div></div>' +
+    (al.notas ? '<p class="nota" style="margin-top:16px">' + esc(al.notas) + '</p>' : '') +
+    '<div id="resumen" style="margin:20px 0"></div>' +
+    '<div style="display:flex;justify-content:space-between;align-items:center;margin:28px 0 8px"><h3 style="font-size:28px">Pagos y paquetes</h3><button class="btn" id="registrar">+ Registrar pago</button></div>' +
+    '<div id="pagos"></div>' +
+    '<h3 style="font-size:28px;margin:32px 0 8px">Asistencia</h3><div id="asis"></div>' +
+    '<h3 style="font-size:28px;margin:32px 0 8px">Bitácora de piezas</h3><div id="bita"></div>';
+  $('#volver').onclick = pintarAlumnas;
+  $('#editar').onclick = function () { editarAlumna(al); };
+  $('#registrar').onclick = function () { registrarPago(al); };
+
+  var ps = paquetesDe(id);
+  $('#pagos').innerHTML = ps.length ? '<div class="tabla-wrap"><table><thead><tr><th>Paquete</th><th>Vigencia</th><th>Pago</th><th></th></tr></thead><tbody>' +
+    ps.map(function (p) {
+      return '<tr><td>' + TALLERES[p.taller] + '<br><span class="sub">' + p.clases + (p.clases === 1 ? ' clase' : ' clases') + '</span></td>' +
+        '<td>' + fechaCorta(p.inicio) + ' – ' + fechaCorta(p.fin) + '<br><span class="sub">' + aFecha(p.fin).getFullYear() + '</span></td>' +
+        '<td>' + dinero(p.monto) + '<br><span class="sub">' + METODOS[p.metodo] + (p.referencia ? ' · ' + esc(p.referencia) : '') + '</span></td>' +
+        '<td><button class="enlace" data-borrar-pago="' + p.id + '">Borrar</button></td></tr>';
+    }).join('') + '</tbody></table></div>' : '<p class="vacio">Sin pagos registrados.</p>';
+  $$('[data-borrar-pago]').forEach(function (b) {
+    b.onclick = async function () {
+      if (!confirm('¿Borrar este pago? Úsalo solo si lo registraste por error.')) return;
+      var r = await sb.from('paquetes').delete().eq('id', b.dataset.borrarPago);
+      if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+      await cargarBase(); fichaAlumna(id);
+    };
+  });
+
+  var r = await sb.rpc('estado_paquete', { a: id });
+  var s = r.data;
+  if (s && s.paquete) {
+    $('#resumen').innerHTML = '<div class="rejilla">' +
+      '<div class="tarjeta"><p class="etq">Paquete actual</p><div class="dato">' + s.tomadas + ' <small>de ' + s.paquete.clases + ' tomadas</small></div><p class="sub">Faltas: ' + s.faltas + '</p></div>' +
+      '<div class="tarjeta"><p class="etq">Reposiciones</p><div class="dato">' + s.reposiciones_disponibles + ' <small>por reponer</small></div><p class="sub">Apartadas: ' + s.apartadas + '</p></div>' +
+      '<div class="tarjeta"><p class="etq">Acceso hasta</p><div class="dato" style="font-size:30px">' + fechaCorta(s.acceso_hasta) + '</div><p class="sub">Vence el paquete: ' + fechaCorta(s.paquete.fin) + '</p></div></div>';
+  }
+  var asis = (await sb.from('asistencias').select('*').eq('alumna_id', id).order('fecha', { ascending: false }).limit(30)).data || [];
+  $('#asis').innerHTML = asis.length ? '<ul class="lista">' + asis.map(function (a) {
+    var et = { asistio: ['activa', 'Asistió'], falta: ['sin', 'Faltó'], apartada: ['gracia', 'Apartada'] }[a.estado];
+    return '<li><span>' + fechaLarga(a.fecha) + ' <span class="sub">' + esc(nombreHorario(horarioDe(a.horario_id))) + (a.tipo === 'reposicion' ? ' · Reposición' : '') + '</span></span><span class="estado ' + et[0] + '">' + et[1] + '</span></li>';
+  }).join('') + '</ul>' : '<p class="vacio">Sin asistencias todavía.</p>';
+  bitacora({ alumnaId: id, editable: false, contenedor: $('#bita') });
+  if (abrirPago) registrarPago(al);
+}
+
+function registrarPago(al) {
+  var ps = paquetesDe(al.id), hoy = hoyISO(), inicio = hoy;
+  var ult = ps[0];
+  if (ult && ult.fin >= sumarDias(hoy, -7)) inicio = sumarDias(ult.fin, 1);   // renovación seguida
+  else {
+    var h = horarioDe(al.horario_id);
+    if (h) { while (diaSemana(inicio) !== h.dia_semana) inicio = sumarDias(inicio, 1); }
+  }
+  var taller = al.taller || 'torno';
+  var f = dialogo('<h3>Registrar pago</h3><p class="sub" style="margin:-8px 0 16px">' + esc(al.nombre) + '</p>' +
+    '<div class="dos"><label>Taller<select name="taller"><option value="torno"' + (taller === 'torno' ? ' selected' : '') + '>Torno</option><option value="manual"' + (taller === 'manual' ? ' selected' : '') + '>Construcción manual</option></select></label>' +
+    '<label>Paquete<select name="opcion">' + OPCIONES.map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === 4 ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="tres"><label>Clases<input name="clases" type="number" min="1" required value="4"></label>' +
+    '<label>Semanas<input name="semanas" type="number" min="1" required value="4"></label>' +
+    '<label>Monto<input name="monto" type="number" min="0" step="1" required value="' + PRECIOS[taller][4] + '"></label></div>' +
+    '<label>Empieza el<input name="inicio" type="date" required value="' + inicio + '"></label>' +
+    '<p class="sub" id="vence" style="margin:-6px 0 14px"></p>' +
+    '<fieldset><legend>Forma de pago</legend>' + Object.keys(METODOS).map(function (k, i) {
+      return '<label class="chip"><input type="radio" name="metodo" value="' + k + '"' + (i === 0 ? ' checked' : '') + '><span>' + METODOS[k] + '</span></label>';
+    }).join('') + '</fieldset>' +
+    '<label>Referencia (opcional)<input name="referencia" placeholder="Folio de Mercado Pago o transferencia"></label>' +
+    '<label>Notas (opcional)<input name="notas"></label>',
+    async function (fd) {
+      var datos = {
+        alumna_id: al.id, taller: fd.get('taller'), clases: +fd.get('clases'), semanas: +fd.get('semanas'),
+        inicio: fd.get('inicio'), monto: +fd.get('monto'), metodo: fd.get('metodo'),
+        referencia: fd.get('referencia').trim() || null, notas: fd.get('notas').trim() || null
+      };
+      var r = await sb.from('paquetes').insert(datos);
+      if (r.error) throw r.error;
+      if (!al.acceso || al.taller !== datos.taller) await sb.from('alumnas').update({ acceso: true, taller: datos.taller }).eq('id', al.id);
+      await cargarBase();
+      aviso('Pago registrado. ' + al.nombre.split(' ')[0] + ' ya tiene acceso.', 'bien');
+      fichaAlumna(al.id);
+    });
+  function actualizar() {
+    $('#vence').textContent = f.inicio.value ? 'Vence el ' + fechaLarga(sumarDias(f.inicio.value, (+f.semanas.value || 1) * 7 - 1)) : '';
+  }
+  function porOpcion() {
+    var n = +f.opcion.value;
+    f.clases.value = n; f.semanas.value = n === 1 ? 1 : n; f.monto.value = PRECIOS[f.taller.value][n];
+    actualizar();
+  }
+  f.opcion.onchange = porOpcion; f.taller.onchange = porOpcion;
+  f.inicio.onchange = actualizar; f.semanas.oninput = actualizar;
+  actualizar();
+}
+
+// ====================================================
+// HORARIOS
+// ====================================================
+function pintarHorarios() {
+  var c = $('#p-horarios');
+  c.innerHTML = '<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;margin-bottom:16px">' +
+    '<p class="sub" style="margin:0;max-width:560px">Cada horario es de un taller. Si un día hay torno y construcción manual a la misma hora, son dos horarios, cada uno con su cupo.</p>' +
+    '<button class="btn" id="nuevo-horario">+ Horario</button></div>' +
+    (D.horarios.length ? '<div class="tabla-wrap"><table><thead><tr><th>Día</th><th>Hora</th><th>Taller</th><th>Cupo</th><th>Inscritas</th><th></th></tr></thead><tbody>' +
+      D.horarios.map(function (h) {
+        var n = D.alumnas.filter(function (al) { return al.horario_id === h.id && estadoAcceso(al)[0] === 'activa'; }).length;
+        return '<tr' + (h.activo ? '' : ' style="opacity:.5"') + '><td>' + DIAS[h.dia_semana] + '</td><td>' + hora(h.hora_inicio) + '–' + hora(h.hora_fin) + '</td><td>' + TALLERES[h.taller] +
+          '</td><td>' + h.cupo + '</td><td>' + n + (n >= h.cupo ? ' <span class="estado bloq">Lleno</span>' : '') + '</td><td><button class="enlace" data-h="' + h.id + '">Editar</button></td></tr>';
+      }).join('') + '</tbody></table></div>'
+      : '<p class="vacio">Todavía no hay horarios.</p><button class="btn-sec" id="cargar-horarios">Cargar los horarios de la página</button>' +
+        '<p class="sub">Lunes a jueves de 18:00 a 21:00, jueves y sábado de 10:00 a 13:00, con 7 lugares de torno y 6 de construcción manual.</p>');
+  $('#nuevo-horario').onclick = function () { editarHorario(null); };
+  $$('[data-h]', c).forEach(function (b) { b.onclick = function () { editarHorario(horarioDe(b.dataset.h)); }; });
+  var cargar = $('#cargar-horarios');
+  if (cargar) cargar.onclick = async function () {
+    var base = [[1, '18:00', '21:00'], [2, '18:00', '21:00'], [3, '18:00', '21:00'], [4, '18:00', '21:00'], [4, '10:00', '13:00'], [6, '10:00', '13:00']];
+    var filas = [];
+    base.forEach(function (b) {
+      filas.push({ taller: 'torno', dia_semana: b[0], hora_inicio: b[1], hora_fin: b[2], cupo: 7 });
+      filas.push({ taller: 'manual', dia_semana: b[0], hora_inicio: b[1], hora_fin: b[2], cupo: 6 });
+    });
+    var r = await sb.from('horarios').insert(filas);
+    if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+    await cargarBase(); pintarHorarios(); aviso('Horarios cargados', 'bien');
+  };
+}
+function editarHorario(h) {
+  var nuevo = !h; h = h || { taller: 'torno', dia_semana: 1, hora_inicio: '18:00', hora_fin: '21:00', cupo: 7, activo: true };
+  dialogo('<h3>' + (nuevo ? 'Nuevo horario' : 'Editar horario') + '</h3>' +
+    '<div class="dos"><label>Taller<select name="taller"><option value="torno"' + (h.taller === 'torno' ? ' selected' : '') + '>Torno</option><option value="manual"' + (h.taller === 'manual' ? ' selected' : '') + '>Construcción manual</option></select></label>' +
+    '<label>Día<select name="dia">' + DIAS.slice(1).map(function (d, i) { return '<option value="' + (i + 1) + '"' + (h.dia_semana === i + 1 ? ' selected' : '') + '>' + d + '</option>'; }).join('') + '</select></label></div>' +
+    '<div class="tres"><label>Empieza<input name="ini" type="time" required value="' + hora(h.hora_inicio) + '"></label>' +
+    '<label>Termina<input name="fin" type="time" required value="' + hora(h.hora_fin) + '"></label>' +
+    '<label>Lugares<input name="cupo" type="number" min="1" required value="' + h.cupo + '"></label></div>' +
+    (nuevo ? '' : '<label class="chip" style="margin-bottom:14px"><input type="checkbox" name="activo"' + (h.activo ? ' checked' : '') + '><span>Horario activo</span></label>'),
+    async function (fd) {
+      var d = { taller: fd.get('taller'), dia_semana: +fd.get('dia'), hora_inicio: fd.get('ini'), hora_fin: fd.get('fin'), cupo: +fd.get('cupo') };
+      if (!nuevo) d.activo = fd.get('activo') === 'on';
+      var r = nuevo ? await sb.from('horarios').insert(d) : await sb.from('horarios').update(d).eq('id', h.id);
+      if (r.error) throw r.error;
+      await cargarBase(); pintarHorarios(); aviso('Horario guardado', 'bien');
+    });
+}
+
+// ====================================================
+// DÍAS CERRADOS
+// ====================================================
+async function pintarCerrados() {
+  var c = $('#p-cerrados');
+  var r = await sb.from('dias_cerrados').select('*').gte('fecha', sumarDias(hoyISO(), -60)).order('fecha');
+  var dias = r.data || [];
+  c.innerHTML = '<p class="sub" style="max-width:620px">Cuando el taller cierra un día, esa clase no cuenta y las alumnas de ese día pueden reponerla en otro horario dentro de su paquete.</p>' +
+    '<form id="f-cerrado" class="dos" style="max-width:620px;align-items:end"><label>Fecha<input type="date" name="fecha" required min="' + hoyISO() + '"></label>' +
+    '<label>Motivo (lo ven las alumnas)<input name="motivo" placeholder="Ej. Vacaciones"></label>' +
+    '<button class="btn" type="submit" style="margin-bottom:14px">Cerrar ese día</button></form>' +
+    (dias.length ? '<ul class="lista" style="margin-top:20px;max-width:620px">' + dias.map(function (d) {
+      return '<li><span><b>' + fechaLarga(d.fecha) + '</b>' + (d.motivo ? ' · ' + esc(d.motivo) : '') + '</span><button class="enlace" data-f="' + d.fecha + '">Quitar</button></li>';
+    }).join('') + '</ul>' : '<p class="vacio">No hay días cerrados.</p>');
+  $('#f-cerrado').onsubmit = async function (e) {
+    e.preventDefault();
+    var r = await sb.from('dias_cerrados').upsert({ fecha: this.fecha.value, motivo: this.motivo.value.trim() || null });
+    if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+    aviso('Día cerrado', 'bien'); pintarCerrados();
+  };
+  $$('[data-f]', c).forEach(function (b) {
+    b.onclick = async function () { await sb.from('dias_cerrados').delete().eq('fecha', b.dataset.f); pintarCerrados(); };
+  });
+}
+
+// ====================================================
+// AJUSTES Y RESPALDO
+// ====================================================
+function pintarAjustes() {
+  var c = $('#p-ajustes');
+  c.innerHTML = '<form id="f-ajustes" style="max-width:460px"><h3 style="font-size:28px;margin-bottom:12px">Acceso</h3>' +
+    '<label>Días de acceso después de que vence el paquete<input type="number" name="dias" min="0" max="365" value="' + D.ajustes.dias_gracia + '"></label>' +
+    '<p class="sub" style="margin-top:-6px">Durante esos días la alumna puede ver y editar su bitácora, pero no apartar reposiciones.</p>' +
+    '<button class="btn" type="submit">Guardar</button></form>' +
+    '<h3 style="font-size:28px;margin:40px 0 8px">Respaldo</h3>' +
+    '<p class="sub" style="max-width:560px">Descarga tus alumnas, pagos y asistencia en archivos que abre Excel. Te recomiendo hacerlo una vez al mes.</p>' +
+    '<button class="btn-sec" id="respaldo">Descargar respaldo</button>';
+  $('#f-ajustes').onsubmit = async function (e) {
+    e.preventDefault();
+    var r = await sb.from('ajustes').update({ dias_gracia: +this.dias.value, actualizado_en: new Date().toISOString() }).eq('id', 1);
+    if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+    D.ajustes.dias_gracia = +this.dias.value; aviso('Guardado', 'bien');
+  };
+  $('#respaldo').onclick = async function () {
+    var hoy = hoyISO(), nombre = {};
+    D.alumnas.forEach(function (al) { nombre[al.id] = al.nombre; });
+    descargarCSV('alumnas-' + hoy + '.csv', [['Nombre', 'Correo', 'Teléfono', 'Taller', 'Horario', 'Acceso', 'Estado', 'Alta', 'Última entrada', 'Notas']].concat(
+      D.alumnas.map(function (al) {
+        return [al.nombre, al.correo, al.telefono, TALLERES[al.taller] || '', nombreHorario(horarioDe(al.horario_id)), al.acceso ? 'Sí' : 'No',
+          estadoAcceso(al)[1], al.creada_en.slice(0, 10), al.ultima_entrada ? al.ultima_entrada.slice(0, 10) : '', al.notas];
+      })));
+    descargarCSV('pagos-' + hoy + '.csv', [['Alumna', 'Taller', 'Clases', 'Semanas', 'Inicio', 'Fin', 'Monto', 'Forma de pago', 'Referencia', 'Notas', 'Registrado']].concat(
+      D.paquetes.map(function (p) {
+        return [nombre[p.alumna_id], TALLERES[p.taller], p.clases, p.semanas, p.inicio, p.fin, p.monto, METODOS[p.metodo], p.referencia, p.notas, p.creado_en.slice(0, 10)];
+      })));
+    var a = (await sb.from('asistencias').select('*').order('fecha')).data || [];
+    descargarCSV('asistencia-' + hoy + '.csv', [['Fecha', 'Alumna', 'Horario', 'Tipo', 'Estado']].concat(
+      a.map(function (x) {
+        return [x.fecha, nombre[x.alumna_id], nombreHorario(horarioDe(x.horario_id), true), x.tipo === 'reposicion' ? 'Reposición' : 'Regular',
+          { asistio: 'Asistió', falta: 'Faltó', apartada: 'Apartada' }[x.estado]];
+      })));
+    aviso('Se descargaron 3 archivos', 'bien');
+  };
+}
+
+// ---------- Arranque ----------
+(async function () {
+  var s = (await sb.auth.getSession()).data.session;
+  if (!s) { location.href = 'index.html'; return; }
+  var adm = (await sb.rpc('es_admin')).data === true;
+  $('#cargando').hidden = true;
+  if (!adm) { $('#v-no').hidden = false; return; }
+  try { await cargarBase(); } catch (e) { aviso(errorAmable(e), 'mal'); }
+  $('#v-admin').hidden = false;
+  abrir(D.horarios.length ? 'lista' : 'horarios');
+})();
+</script>
+</body>
+</html>
