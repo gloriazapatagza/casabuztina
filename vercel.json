@@ -1,0 +1,6 @@
+{
+  "redirects": [
+    { "source": "/horno.html", "destination": "/", "permanent": true },
+    { "source": "/horno", "destination": "/", "permanent": true }
+  ]
+}
