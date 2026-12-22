@@ -375,12 +375,12 @@ function pintarHorarios() {
           '</td><td>' + h.cupo + '</td><td>' + n + (n >= h.cupo ? ' <span class="estado bloq">Lleno</span>' : '') + '</td><td><button class="enlace" data-h="' + h.id + '">Editar</button></td></tr>';
       }).join('') + '</tbody></table></div>'
       : '<p class="vacio">Todavía no hay horarios.</p><button class="btn-sec" id="cargar-horarios">Cargar los horarios de la página</button>' +
-        '<p class="sub">Lunes a jueves de 18:00 a 21:00, jueves y sábado de 10:00 a 13:00, con 7 lugares de torno y 6 de construcción manual.</p>');
+        '<p class="sub">Martes a jueves de 18:00 a 21:00, jueves y sábado de 10:00 a 13:00, con 7 lugares de torno y 6 de construcción manual.</p>');
   $('#nuevo-horario').onclick = function () { editarHorario(null); };
   $$('[data-h]', c).forEach(function (b) { b.onclick = function () { editarHorario(horarioDe(b.dataset.h)); }; });
   var cargar = $('#cargar-horarios');
   if (cargar) cargar.onclick = async function () {
-    var base = [[1, '18:00', '21:00'], [2, '18:00', '21:00'], [3, '18:00', '21:00'], [4, '18:00', '21:00'], [4, '10:00', '13:00'], [6, '10:00', '13:00']];
+    var base = [[2, '18:00', '21:00'], [3, '18:00', '21:00'], [4, '18:00', '21:00'], [4, '10:00', '13:00'], [6, '10:00', '13:00']];
     var filas = [];
     base.forEach(function (b) {
       filas.push({ taller: 'torno', dia_semana: b[0], hora_inicio: b[1], hora_fin: b[2], cupo: 7 });
@@ -399,7 +399,8 @@ function editarHorario(h) {
     '<div class="tres"><label>Empieza<input name="ini" type="time" required value="' + hora(h.hora_inicio) + '"></label>' +
     '<label>Termina<input name="fin" type="time" required value="' + hora(h.hora_fin) + '"></label>' +
     '<label>Lugares<input name="cupo" type="number" min="1" required value="' + h.cupo + '"></label></div>' +
-    (nuevo ? '' : '<label class="chip" style="margin-bottom:14px"><input type="checkbox" name="activo"' + (h.activo ? ' checked' : '') + '><span>Horario activo</span></label>'),
+    (nuevo ? '' : '<label class="chip" style="margin-bottom:14px"><input type="checkbox" name="activo"' + (h.activo ? ' checked' : '') + '><span>Horario activo</span></label>' +
+      '<p><button type="button" class="btn-peligro chico" id="borrar-horario">Borrar este horario</button></p>'),
     async function (fd) {
       var d = { taller: fd.get('taller'), dia_semana: +fd.get('dia'), hora_inicio: fd.get('ini'), hora_fin: fd.get('fin'), cupo: +fd.get('cupo') };
       if (!nuevo) d.activo = fd.get('activo') === 'on';
@@ -407,6 +408,15 @@ function editarHorario(h) {
       if (r.error) throw r.error;
       await cargarBase(); pintarHorarios(); aviso('Horario guardado', 'bien');
     });
+  var borrar = $('#borrar-horario');
+  if (borrar) borrar.onclick = async function () {
+    var n = D.alumnas.filter(function (al) { return al.horario_id === h.id; }).length;
+    if (!confirm('¿Borrar el horario de ' + nombreHorario(h, true) + '?' +
+      (n ? ' ' + n + (n === 1 ? ' alumna lo tiene' : ' alumnas lo tienen') + ' como horario fijo y se quedarán sin horario.' : ''))) return;
+    var r = await sb.from('horarios').delete().eq('id', h.id);
+    if (r.error) { aviso(errorAmable(r.error), 'mal'); return; }
+    $('#dlg').close(); await cargarBase(); pintarHorarios(); aviso('Horario borrado', 'bien');
+  };
 }
 
 // ====================================================
