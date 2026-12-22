@@ -65,7 +65,8 @@ function errorAmable(e) {
   var m = (e && (e.message || e.error_description)) || String(e);
   if (/no está dado de alta|Database error saving new user|Signups not allowed/i.test(m))
     return 'Ese correo no está dado de alta. Escríbele a Casa Buztina para que te dé acceso.';
-  if (/rate limit|too many|security purposes/i.test(m)) return 'Espera un minuto antes de pedir otro código.';
+  if (/email rate limit/i.test(m)) return 'Por ahora se alcanzó el límite de correos. Intenta de nuevo en un rato.';
+  if (/security purposes|too many|rate limit/i.test(m)) return 'Espera un minuto antes de pedir otro código.';
   if (/expired|invalid.*token|otp/i.test(m)) return 'El código no es válido o ya venció. Pide uno nuevo.';
   if (/Failed to fetch|NetworkError/i.test(m)) return 'No hay conexión. Revisa tu internet.';
   return m;
