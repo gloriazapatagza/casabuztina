@@ -11,3 +11,23 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid cur
 .anuncio a{color:inherit}
 .pagar{white-space:nowrap}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* Menú de celular: botón que abre la lista de secciones */
+.barra-inicio{position:relative}
+.menu-btn{display:none;appearance:none;background:none;border:0;padding:0;width:44px;height:44px;margin-right:-10px;align-items:center;justify-content:center;color:inherit;cursor:pointer}
+.i-cerrar,.menu-btn[aria-expanded="true"] .i-abrir{display:none}
+.menu-btn[aria-expanded="true"] .i-cerrar{display:inline}
+@media(max-width:900px){
+.menu-btn{display:inline-flex}
+#menu{display:none!important}
+#menu.abierto{display:flex!important;flex-direction:column;flex-wrap:nowrap!important;gap:0!important;width:100%;font-size:16px!important}
+#menu a{padding:13px 0!important;border-top:1px solid rgba(46,33,23,.18)}
+#menu a[aria-current="page"]{text-decoration:none!important;color:#3749C3!important}
+.cab{padding-top:12px!important;padding-bottom:12px!important;gap:6px 24px!important}
+.barra-inicio .menu-btn{display:flex;margin:8px clamp(10px,calc(4vw - 10px),30px) 0 auto}
+.barra-inicio #menu.abierto{padding:0 clamp(20px,4vw,40px) 12px!important;background:#2E2117;margin-top:8px!important}
+.barra-inicio:has(#menu.abierto){background:#2E2117;flex:1}
+.barra-inicio:has(#menu.abierto)+h1{display:none}
+.barra-inicio #menu>div{flex-direction:column;flex-wrap:nowrap!important;font-size:16px!important}
+.barra-inicio #menu a{border-top-color:rgba(240,228,215,.22)}
+}
