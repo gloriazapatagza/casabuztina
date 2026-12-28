@@ -31,3 +31,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid cur
 .barra-inicio #menu>div{flex-direction:column;flex-wrap:nowrap!important;font-size:16px!important}
 .barra-inicio #menu a{border-top-color:rgba(240,228,215,.22)}
 }
+
+/* Foto de la portada: la puerta queda arriba del logo centrado */
+.foto-inicio{position:absolute;left:0;bottom:0;width:100%;height:100%;object-fit:cover;object-position:center 57%}
+@media(max-width:900px){.foto-inicio{height:128%}}
