@@ -1,5 +1,5 @@
 /* Casa Buztina · estilos de las páginas públicas (diseño minimalista) */
-body{margin:0;background:#F0E4D7;color:#2E2117;font-family:Archivo,"Helvetica Neue",Arial,sans-serif}
+body{margin:0;background:#F0E4D7;color:#2E2117;font-family:Jost, Futura, "Century Gothic", sans-serif}
 a{color:#3749C3}a:hover{opacity:.7}
 a:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid currentColor;outline-offset:3px}
 .collage{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));align-items:start}
