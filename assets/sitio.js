@@ -4,6 +4,7 @@
 var WHATSAPP = '528129063495';
 var DIRECCION = 'Las Brisas, Monterrey, N.L.';
 
+// Pago en línea en pausa desde el 28 de diciembre de 2026: talleres.html ya no muestra los botones "Pagar".
 // Links de pago de Mercado Pago, uno por paquete. Mientras estén vacíos, el botón abre WhatsApp.
 var MERCADOPAGO = {
   'torno-4': 'https://mpago.la/2wtmGL3',

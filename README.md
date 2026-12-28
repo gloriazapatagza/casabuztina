@@ -5,7 +5,7 @@ Página pública del taller de cerámica Casa Buztina.
 ## Qué hay aquí
 
 - `index.html`: Inicio (solo la foto de la entrada, el logo y el menú).
-- `talleres.html`: talleres, paquetes con pago, faltas y reposiciones, formas de pago y reglamento de quema.
+- `talleres.html`: talleres, paquetes, faltas y reposiciones, formas de pago y reglamento de quema.
 - `horarios.html`: horarios.
 - `comunidad.html`: la comunidad y el carrusel de piezas de alumnas y alumnos.
 - `experiencias.html`: experiencias y clases privadas.
@@ -21,7 +21,7 @@ Al inicio de `assets/sitio.js` están los datos que se cambian con frecuencia:
 
 - `WHATSAPP`: número con lada. Los botones de inscribirse, y reservar abren WhatsApp con un mensaje ya escrito.
 - `DIRECCION`: dirección del taller, en el pie de página.
-- `MERCADOPAGO`: un link de pago de Mercado Pago por paquete. Mientras un link esté vacío, su botón abre WhatsApp.
+- `MERCADOPAGO` (en pausa, los botones no se muestran): un link de pago de Mercado Pago por paquete. Mientras un link esté vacío, su botón abre WhatsApp.
 
 ## Siguientes pasos
 
