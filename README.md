@@ -4,11 +4,15 @@ Página pública del taller de cerámica Casa Buztina.
 
 ## Qué hay aquí
 
-- `index.html`: Inicio (portada, servicios, piezas de alumnas y alumnos, comunidad).
-- `talleres.html`: talleres, paquetes, horarios, faltas y reposiciones, y formas de pago.
+- `index.html`: Inicio (solo la foto de la entrada, el logo y el menú).
+- `talleres.html`: talleres, paquetes con pago, faltas y reposiciones, formas de pago y reglamento de quema.
+- `horarios.html`: horarios.
+- `comunidad.html`: la comunidad y el carrusel de piezas de alumnas y alumnos.
 - `experiencias.html`: experiencias y clases privadas.
 - `gatitos.html`: Señor, Jiji, Pastita y Coco.
-- `assets/sitio.css` y `assets/sitio.js`: estilos y funciones compartidas por todas las páginas.
+- `assets/estilo.css`: estilos de las páginas públicas. `assets/sitio.css` solo lo usa `nosotras.html` (borrador).
+- `assets/sitio.js`: funciones compartidas por todas las páginas.
+- `alumnas/`: espacio de alumnas y administración.
 - `assets/`: logo y fotos. `assets/piezas/` tiene las fotos del carrusel de piezas.
 
 ## Cambios rápidos
